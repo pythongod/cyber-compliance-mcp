@@ -58,3 +58,21 @@ def test_recommend_next_actions_scored_payload():
     assert len(out["recommended_actions_scored"]) == 2
     top = out["recommended_actions_scored"][0]
     assert "severity" in top and "effort" in top and "priority_score" in top
+
+
+def test_calculate_risk_score_rejects_non_object_items():
+    out = calculate_risk_score(["not-an-object"])
+    assert out["ok"] is False
+    assert out["error"]["code"] == "INVALID_CONTROLS"
+
+
+def test_recommend_next_actions_rejects_non_string_gaps():
+    out = recommend_next_actions("nist_csf", [123])  # type: ignore[list-item]
+    assert out["ok"] is False
+    assert out["error"]["code"] == "INVALID_GAPS"
+
+
+def test_recommend_next_actions_rejects_oversized_gap_list():
+    out = recommend_next_actions("nist_csf", ["gap"] * 101)
+    assert out["ok"] is False
+    assert out["error"]["code"] == "INVALID_GAPS"

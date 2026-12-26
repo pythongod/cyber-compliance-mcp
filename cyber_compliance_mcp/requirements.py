@@ -30,6 +30,9 @@ FRAMEWORK_REQUIREMENTS: Dict[str, List[dict]] = {
 }
 
 
+MAX_QUERY_LEN = 200
+
+
 def get_requirements(framework: str, query: str = "") -> dict:
     fw = str(framework or "").strip().lower()
     if fw not in FRAMEWORK_REQUIREMENTS:
@@ -39,8 +42,11 @@ def get_requirements(framework: str, query: str = "") -> dict:
             allowed=sorted(FRAMEWORK_REQUIREMENTS.keys()),
         )
 
-    rows = FRAMEWORK_REQUIREMENTS[fw]
     q = str(query or "").strip().lower()
+    if len(q) > MAX_QUERY_LEN:
+        return err("INVALID_QUERY", f"query exceeds max length ({MAX_QUERY_LEN})")
+
+    rows = FRAMEWORK_REQUIREMENTS[fw]
     if q:
         rows = [r for r in rows if q in r["id"].lower() or q in r["title"].lower() or q in r["domain"].lower()]
 

@@ -18,3 +18,9 @@ def test_get_requirements_invalid_framework():
     out = get_requirements("foo")
     assert out["ok"] is False
     assert out["error"]["code"] == "INVALID_FRAMEWORK"
+
+
+def test_get_requirements_rejects_oversized_query():
+    out = get_requirements("nist_csf", "q" * 201)
+    assert out["ok"] is False
+    assert out["error"]["code"] == "INVALID_QUERY"

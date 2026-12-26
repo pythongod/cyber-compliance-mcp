@@ -66,3 +66,48 @@ def test_storage_schema_version_and_migration(tmp_path: Path):
 
     assert data["schema_version"] == 1
     assert "statuses" in data["assessments"]["a"]
+
+
+def test_create_assessment_rejects_unknown_framework(tmp_path: Path, monkeypatch):
+    db = tmp_path / "db.json"
+    monkeypatch.setattr(storage, "DEFAULT_DB", db)
+    out = storage.create_assessment("fw1", "not-a-framework")
+    assert out["ok"] is False
+    assert out["error"]["code"] == "INVALID_FRAMEWORK"
+
+
+def test_update_control_rejects_oversized_control_name(tmp_path: Path, monkeypatch):
+    db = tmp_path / "db.json"
+    monkeypatch.setattr(storage, "DEFAULT_DB", db)
+    storage.create_assessment("c1", "nist_csf")
+    out = storage.update_control_status("c1", "x" * 300, "implemented")
+    assert out["ok"] is False
+    assert out["error"]["code"] == "INVALID_CONTROL"
+
+
+def test_json_update_is_atomic_under_lock(tmp_path: Path):
+    db = tmp_path / "atomic.json"
+    backend = JsonFileStorageBackend(db)
+
+    def mutator(data):
+        data.setdefault("assessments", {})["m1"] = {
+            "assessment_id": "m1",
+            "framework": "nist_csf",
+            "statuses": {},
+        }
+        return "done"
+
+    assert backend.update(mutator) == "done"
+    loaded = backend.load()
+    assert "m1" in loaded["assessments"]
+
+
+def test_json_backend_rejects_corrupt_file(tmp_path: Path):
+    db = tmp_path / "corrupt.json"
+    db.write_text("{not-json", encoding="utf-8")
+    backend = JsonFileStorageBackend(db)
+    try:
+        backend.load()
+        assert False, "expected ValueError for corrupt DB"
+    except ValueError as exc:
+        assert "Corrupt" in str(exc)

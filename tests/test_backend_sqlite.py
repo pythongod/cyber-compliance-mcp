@@ -23,3 +23,20 @@ def test_sqlite_compact(tmp_path: Path):
     out = backend.compact()
     assert out["ok"] is True
     assert out["backend"] == "sqlite"
+
+
+def test_sqlite_update_transaction(tmp_path: Path):
+    db = tmp_path / "assessments.db"
+    backend = SQLiteStorageBackend(db)
+
+    def mutator(data):
+        data.setdefault("assessments", {})["t1"] = {
+            "assessment_id": "t1",
+            "framework": "nist_csf",
+            "statuses": {"c": "partial"},
+        }
+        return True
+
+    assert backend.update(mutator) is True
+    loaded = backend.load()
+    assert loaded["assessments"]["t1"]["statuses"]["c"] == "partial"
