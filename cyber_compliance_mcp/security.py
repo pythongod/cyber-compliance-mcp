@@ -48,6 +48,11 @@ def reset_rate_limits() -> None:
     REQUESTS.clear()
 
 
+def _tokens_equal(provided: str, expected: str) -> bool:
+    """Constant-time compare that accepts non-ASCII tokens."""
+    return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
+
 def request_context(tool_name: str, *args: Any) -> dict:
     request_id = str(uuid.uuid4())[:8]
 
@@ -81,7 +86,7 @@ def request_context(tool_name: str, *args: Any) -> dict:
                 request_id=request_id,
             )
         # Constant-time compare; reject empty client token explicitly.
-        if not provided or not hmac.compare_digest(provided, expected):
+        if not provided or not _tokens_equal(provided, expected):
             return err(
                 "UNAUTHORIZED",
                 "Invalid or missing CYBER_MCP_CLIENT_TOKEN",

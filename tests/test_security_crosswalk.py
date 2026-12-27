@@ -79,3 +79,30 @@ def test_request_context_invalid_int_env_falls_back(monkeypatch):
     monkeypatch.setenv("CYBER_MCP_RATE_WINDOW_SEC", "also-bad")
     out = request_context("ints", "ok")
     assert out["ok"] is True
+
+
+def test_request_context_accepts_matching_non_ascii_tokens(monkeypatch):
+    monkeypatch.setenv("CYBER_MCP_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("CYBER_MCP_API_TOKEN", "tökén-🔐")
+    monkeypatch.setenv("CYBER_MCP_CLIENT_TOKEN", "tökén-🔐")
+    out = request_context("auth_unicode_ok", "a")
+    assert out["ok"] is True
+    assert "request_id" in out
+
+
+def test_request_context_rejects_mismatched_non_ascii_tokens(monkeypatch):
+    monkeypatch.setenv("CYBER_MCP_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("CYBER_MCP_API_TOKEN", "tökén-🔐")
+    monkeypatch.setenv("CYBER_MCP_CLIENT_TOKEN", "tökén-wrong")
+    out = request_context("auth_unicode_bad", "a")
+    assert out["ok"] is False
+    assert out["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_request_context_rejects_ascii_vs_non_ascii_tokens(monkeypatch):
+    monkeypatch.setenv("CYBER_MCP_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("CYBER_MCP_API_TOKEN", "secret")
+    monkeypatch.setenv("CYBER_MCP_CLIENT_TOKEN", "sécret")
+    out = request_context("auth_unicode_mixed", "a")
+    assert out["ok"] is False
+    assert out["error"]["code"] == "UNAUTHORIZED"

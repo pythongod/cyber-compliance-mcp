@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Any, Dict, List
 
 from .metadata import CONTROL_METADATA
 from .errors import err, ok
@@ -162,7 +162,7 @@ def recommend_next_actions(framework: str, gaps: List[str]) -> dict:
     if len(gaps) > MAX_GAPS:
         return err("INVALID_GAPS", f"gaps exceeds max length ({MAX_GAPS})")
 
-    scored_actions = []
+    scored_actions: List[Dict[str, Any]] = []
     for gap in gaps:
         if not isinstance(gap, str):
             return err("INVALID_GAPS", "each gap must be a string")
