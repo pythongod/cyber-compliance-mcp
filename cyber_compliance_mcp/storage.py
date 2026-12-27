@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Callable, Dict, TypeVar
 
+from .core import FRAMEWORK_CONTROLS
 from .errors import err, ok
-from .storage_backend import JsonFileStorageBackend, get_backend
+from .storage_backend import JsonFileStorageBackend, StorageBackend, get_backend
 
 DEFAULT_DB = Path("assessments-db.json")
 ALLOWED_STATUSES = {"implemented", "partial", "missing"}
 ASSESSMENT_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]{1,63}$")
+MAX_CONTROL_LEN = 256
+
+T = TypeVar("T")
 
 
 def _validate_assessment_id(assessment_id: str) -> Dict[str, Any] | None:
@@ -26,6 +30,11 @@ def _validate_assessment_id(assessment_id: str) -> Dict[str, Any] | None:
 def _validate_control(control: str) -> Dict[str, Any] | None:
     if not control or not str(control).strip():
         return err("INVALID_CONTROL", "control cannot be empty")
+    if len(str(control)) > MAX_CONTROL_LEN:
+        return err(
+            "INVALID_CONTROL",
+            f"control exceeds max length ({MAX_CONTROL_LEN})",
+        )
     return None
 
 
@@ -40,24 +49,26 @@ def _validate_status(status: str) -> Dict[str, Any] | None:
     return None
 
 
-def _load_db(path: Path | None = None) -> Dict[str, Any]:
+def _backend(path: Path | None = None) -> StorageBackend:
     if path is not None:
-        return JsonFileStorageBackend(path).load()
+        return JsonFileStorageBackend(path)
     # Preserve testability via monkeypatching DEFAULT_DB; if env path is set,
     # JsonFileStorageBackend() will use it.
     if DEFAULT_DB != Path("assessments-db.json"):
-        return JsonFileStorageBackend(DEFAULT_DB).load()
-    return get_backend().load()
+        return JsonFileStorageBackend(DEFAULT_DB)
+    return get_backend()
+
+
+def _load_db(path: Path | None = None) -> Dict[str, Any]:
+    return _backend(path).load()
 
 
 def _save_db(data: Dict[str, Any], path: Path | None = None) -> None:
-    if path is not None:
-        JsonFileStorageBackend(path).save(data)
-        return
-    if DEFAULT_DB != Path("assessments-db.json"):
-        JsonFileStorageBackend(DEFAULT_DB).save(data)
-        return
-    get_backend().save(data)
+    _backend(path).save(data)
+
+
+def _update_db(mutator: Callable[[Dict[str, Any]], T], path: Path | None = None) -> T:
+    return _backend(path).update(mutator)
 
 
 def create_assessment(assessment_id: str, framework: str, org_type: str = "saas") -> Dict[str, Any]:
@@ -66,22 +77,30 @@ def create_assessment(assessment_id: str, framework: str, org_type: str = "saas"
         return bad_id
     if not framework or not str(framework).strip():
         return err("INVALID_FRAMEWORK", "framework cannot be empty")
+    fw = str(framework).strip().lower()
+    if fw not in FRAMEWORK_CONTROLS:
+        return err(
+            "INVALID_FRAMEWORK",
+            f"Unsupported framework: {framework}",
+            allowed=sorted(FRAMEWORK_CONTROLS.keys()),
+        )
     if not org_type or not str(org_type).strip():
         return err("INVALID_ORG_TYPE", "org_type cannot be empty")
 
-    db = _load_db()
-    assessments = db.setdefault("assessments", {})
-    if assessment_id in assessments:
-        return err("ASSESSMENT_EXISTS", "assessment already exists", assessment_id=assessment_id)
+    def mutator(db: Dict[str, Any]) -> Dict[str, Any]:
+        assessments = db.setdefault("assessments", {})
+        if assessment_id in assessments:
+            return err("ASSESSMENT_EXISTS", "assessment already exists", assessment_id=assessment_id)
 
-    assessments[assessment_id] = {
-        "assessment_id": assessment_id,
-        "framework": framework,
-        "org_type": org_type,
-        "statuses": {},
-    }
-    _save_db(db)
-    return ok(assessments[assessment_id])
+        assessments[assessment_id] = {
+            "assessment_id": assessment_id,
+            "framework": fw,
+            "org_type": str(org_type).strip(),
+            "statuses": {},
+        }
+        return ok(assessments[assessment_id])
+
+    return _update_db(mutator)
 
 
 def update_control_status(assessment_id: str, control: str, status: str) -> Dict[str, Any]:
@@ -95,15 +114,19 @@ def update_control_status(assessment_id: str, control: str, status: str) -> Dict
     if bad_status:
         return bad_status
 
-    db = _load_db()
-    assessments = db.setdefault("assessments", {})
-    entry = assessments.get(assessment_id)
-    if not entry:
-        return err("ASSESSMENT_NOT_FOUND", "assessment not found", assessment_id=assessment_id)
+    normalized_status = str(status).lower().strip()
+    control_key = str(control).strip()
 
-    entry.setdefault("statuses", {})[control] = str(status).lower().strip()
-    _save_db(db)
-    return ok(entry)
+    def mutator(db: Dict[str, Any]) -> Dict[str, Any]:
+        assessments = db.setdefault("assessments", {})
+        entry = assessments.get(assessment_id)
+        if not entry:
+            return err("ASSESSMENT_NOT_FOUND", "assessment not found", assessment_id=assessment_id)
+
+        entry.setdefault("statuses", {})[control_key] = normalized_status
+        return ok(entry)
+
+    return _update_db(mutator)
 
 
 def get_assessment(assessment_id: str) -> Dict[str, Any]:

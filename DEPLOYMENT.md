@@ -31,7 +31,10 @@ cyber-compliance-mcp
 ## Notes
 
 - When auth is enabled, missing/invalid client token returns `UNAUTHORIZED`.
-- Rate limiting is per-tool and returns `RATE_LIMITED` with retry hints.
+- Auth compares `CYBER_MCP_CLIENT_TOKEN` to `CYBER_MCP_API_TOKEN` with a constant-time check. For stdio MCP hosts, set both in the server process environment (the host is the trust boundary). Prefer network-level auth / MCP auth when exposing beyond a local host.
+- Rate limiting is per-tool, counts auth failures, and returns `RATE_LIMITED` with retry hints.
 - Request size guards return `REQUEST_TOO_LARGE`.
-- Storage uses advisory lock files (`*.lock`) for safer concurrent writes.
+- Unexpected exceptions are mapped to `INTERNAL_ERROR` without leaking internal details.
+- JSON storage uses advisory lock files (`*.lock`) plus atomic replace writes; create/update use a single locked read-modify-write.
 - Persistence format includes `schema_version` for migration readiness.
+- Enable `CYBER_MCP_POLICY_ENFORCE=true` in shared environments so metrics/compaction stay admin-scoped.

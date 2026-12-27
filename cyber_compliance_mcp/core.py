@@ -1,9 +1,13 @@
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Any, Dict, List
 
 from .metadata import CONTROL_METADATA
 from .errors import err, ok
+
+MAX_CONTROLS = 500
+MAX_GAPS = 100
+MAX_GAP_LEN = 500
 
 FRAMEWORK_CONTROLS: Dict[str, List[str]] = {
     "nist_csf": [
@@ -102,6 +106,8 @@ def calculate_risk_score(controls: List[dict]) -> dict:
         return err("INVALID_CONTROLS", "controls cannot be null")
     if not isinstance(controls, list):
         return err("INVALID_CONTROLS", "controls must be a list")
+    if len(controls) > MAX_CONTROLS:
+        return err("INVALID_CONTROLS", f"controls exceeds max length ({MAX_CONTROLS})")
     if not controls:
         return ok({"risk_score": 0, "risk_level": "low", "summary": "No controls provided"})
 
@@ -110,6 +116,8 @@ def calculate_risk_score(controls: List[dict]) -> dict:
     partial = 0
 
     for c in controls:
+        if not isinstance(c, dict):
+            return err("INVALID_CONTROLS", "each control must be an object")
         status = str(c.get("status", "missing")).lower()
         total += weights.get(status, 10)
         if status == "missing":
@@ -151,9 +159,15 @@ def recommend_next_actions(framework: str, gaps: List[str]) -> dict:
         )
     if not isinstance(gaps, list):
         return err("INVALID_GAPS", "gaps must be a list")
+    if len(gaps) > MAX_GAPS:
+        return err("INVALID_GAPS", f"gaps exceeds max length ({MAX_GAPS})")
 
-    scored_actions = []
+    scored_actions: List[Dict[str, Any]] = []
     for gap in gaps:
+        if not isinstance(gap, str):
+            return err("INVALID_GAPS", "each gap must be a string")
+        if len(gap) > MAX_GAP_LEN:
+            return err("INVALID_GAPS", f"each gap must be <= {MAX_GAP_LEN} characters")
         g = gap.lower()
         if "asset" in g or "inventory" in g:
             action = "Implement automated asset discovery and CMDB sync"
@@ -168,7 +182,9 @@ def recommend_next_actions(framework: str, gaps: List[str]) -> dict:
             action = "Run incident response tabletop exercises quarterly"
             severity, effort = "high", "low"
         else:
-            action = f"Define remediation owner and evidence plan for: {gap}"
+            # Keep remediation text bounded even if gap text is long.
+            preview = gap if len(gap) <= 120 else f"{gap[:117]}..."
+            action = f"Define remediation owner and evidence plan for: {preview}"
             severity, effort = "medium", "low"
 
         sev_score = {"medium": 2, "high": 3, "critical": 4}[severity]

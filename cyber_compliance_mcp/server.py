@@ -14,6 +14,7 @@ from .core import (
     recommend_next_actions as _recommend_next_actions,
 )
 from .crosswalk import get_framework_crosswalk as _get_framework_crosswalk
+from .errors import err
 from .security import request_context
 from .policy import enforce_scope
 from .metrics import as_prometheus, inc, observe_latency, snapshot
@@ -32,6 +33,20 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 mcp = FastMCP("cyber-compliance-mcp")
 
 
+def _attach_request_id(result: dict, request_id: str) -> dict:
+    if not isinstance(result, dict):
+        return result
+    if result.get("ok") is False:
+        detail = result.get("error")
+        if isinstance(detail, dict):
+            detail.setdefault("request_id", request_id)
+        else:
+            result["error"] = {"code": "INTERNAL_ERROR", "message": "Malformed error payload", "request_id": request_id}
+    else:
+        result.setdefault("request_id", request_id)
+    return result
+
+
 def _run_tool(tool_name: str, fn: Callable[[], dict], *args: Any) -> dict:
     inc("requests.total")
     ctx = request_context(tool_name, *args)
@@ -48,12 +63,21 @@ def _run_tool(tool_name: str, fn: Callable[[], dict], *args: Any) -> dict:
     policy = enforce_scope(tool_name)
     if policy is not None:
         inc("requests.forbidden")
-        return policy
+        request_id = ctx.get("request_id", "-")
+        return _attach_request_id(policy, request_id)
 
-    request_id = ctx.get("request_id")
+    request_id = ctx.get("request_id", "-")
     t0 = time.perf_counter()
-    result = fn()
+    try:
+        result = fn()
+    except Exception:
+        # Never leak stack traces or internal exception text to MCP clients.
+        logger.exception("request_id=%s tool=%s status=internal_error", request_id, tool_name)
+        inc("requests.error")
+        return err("INTERNAL_ERROR", "Unexpected server error", request_id=request_id)
+
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+    result = _attach_request_id(result, request_id)
 
     observe_latency(tool_name, elapsed_ms)
     status = "ok" if result.get("ok") else "error"

@@ -34,14 +34,14 @@ def as_prometheus() -> str:
             "# HELP cyber_mcp_requests_total Total request events.",
             "# TYPE cyber_mcp_requests_total counter",
         ]
-        for k, v in sorted(_COUNTERS.items()):
+        for k, counter in sorted(_COUNTERS.items()):
             safe = k.replace(".", "_")
-            lines.append(f"cyber_mcp_{safe} {v}")
+            lines.append(f"cyber_mcp_{safe} {counter}")
 
         lines.append("# HELP cyber_mcp_latency_sum_ms Total observed latency per tool in ms.")
         lines.append("# TYPE cyber_mcp_latency_sum_ms gauge")
-        for k, v in sorted(_LATENCY_SUM_MS.items()):
+        for k, latency_sum in sorted(_LATENCY_SUM_MS.items()):
             safe = k.replace(".", "_")
-            lines.append(f"cyber_mcp_{safe} {v}")
+            lines.append(f"cyber_mcp_{safe} {latency_sum}")
 
     return "\n".join(lines) + "\n"
